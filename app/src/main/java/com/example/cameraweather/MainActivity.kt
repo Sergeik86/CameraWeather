@@ -168,6 +168,7 @@ class MainActivity : AppCompatActivity() {
                 prefs.edit()
                     .putString("city", etCity.text.toString().trim())
                     .putBoolean("use_gps", switchGps.isChecked)
+                    .putBoolean("service_enabled", true)
                     .putInt("interval", etInterval.text.toString().toIntOrNull()?.coerceAtLeast(5) ?: 30)
                     .apply()
 
@@ -182,6 +183,7 @@ class MainActivity : AppCompatActivity() {
         val btnStop = Button(this).apply {
             text = "Отключить островок"
             setOnClickListener {
+                prefs.edit().putBoolean("service_enabled", false).apply()
                 stopService(Intent(this@MainActivity, WeatherOverlayService::class.java))
             }
         }
