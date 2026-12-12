@@ -1,0 +1,212 @@
+package com.example.cameraweather
+
+import android.app.*
+import android.content.*
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.os.*
+import android.util.TypedValue
+import android.view.*
+import android.widget.FrameLayout
+import android.widget.TextView
+import androidx.core.app.NotificationCompat
+import org.json.JSONObject
+import java.net.URL
+import java.net.URLEncoder
+import kotlin.concurrent.thread
+
+class WeatherOverlayService : Service() {
+
+    private lateinit var windowManager: WindowManager
+    private lateinit var rootView: FrameLayout
+    private lateinit var tvTemp: TextView
+    private lateinit var tvIcon: TextView
+    private lateinit var params: WindowManager.LayoutParams
+    private val handler = Handler(Looper.getMainLooper())
+    private var isFullscreenHidden = false
+
+    private val updateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                "UPDATE_OVERLAY_UI" -> applyLayoutSettings()
+                "FORCE_WEATHER_UPDATE" -> fetchWeather()
+            }
+        }
+    }
+
+    private val weatherRunnable = object : Runnable {
+        override fun run() {
+            fetchWeather()
+            val mins = getSharedPreferences("weather_prefs", MODE_PRIVATE).getInt("interval", 30)
+            handler.postDelayed(this, mins * 60 * 1000L)
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        startForegroundNotification()
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+
+        rootView = FrameLayout(this).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+        }
+
+        tvTemp = TextView(this).apply {
+            text = "--°"
+            setTextColor(Color.WHITE)
+            setShadowLayer(4f, 1f, 1f, Color.BLACK)
+        }
+
+        tvIcon = TextView(this).apply {
+            text = "☀️"
+            setShadowLayer(4f, 1f, 1f, Color.BLACK)
+        }
+
+        val lpTemp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+        val lpIcon = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+        rootView.addView(tvTemp, lpTemp)
+        rootView.addView(tvIcon, lpIcon)
+
+        params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+
+        // Долгий тап -> Погода Samsung
+        val longClickListener = View.OnLongClickListener {
+            openSamsungWeather()
+            true
+        }
+        rootView.setOnLongClickListener(longClickListener)
+        tvTemp.setOnLongClickListener(longClickListener)
+        tvIcon.setOnLongClickListener(longClickListener)
+
+        // Отслеживание полноэкранного режима (скрытия статус-бара)
+        rootView.setOnApplyWindowInsetsListener { _, insets ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val statusBarVisible = insets.isVisible(WindowInsets.Type.statusBars())
+                isFullscreenHidden = !statusBarVisible
+                updateVisibility()
+            }
+            insets
+        }
+
+        applyLayoutSettings()
+        windowManager.addView(rootView, params)
+        updateVisibility()
+
+        val filter = IntentFilter().apply {
+            addAction("UPDATE_OVERLAY_UI")
+            addAction("FORCE_WEATHER_UPDATE")
+        }
+        registerReceiver(updateReceiver, filter, RECEIVER_NOT_EXPORTED)
+        handler.post(weatherRunnable)
+    }
+
+    private fun applyLayoutSettings() {
+        val prefs = getSharedPreferences("weather_prefs", MODE_PRIVATE)
+        params.y = prefs.getInt("pos_y", 18)
+        tvTemp.translationX = prefs.getInt("temp_x", -95).toFloat()
+        tvIcon.translationX = prefs.getInt("icon_x", 95).toFloat()
+        tvTemp.setTextSize(TypedValue.COMPLEX_UNIT_SP, prefs.getInt("temp_size", 14).toFloat())
+        tvIcon.setTextSize(TypedValue.COMPLEX_UNIT_SP, prefs.getInt("icon_size", 16).toFloat())
+        if (rootView.isAttachedToWindow) {
+            windowManager.updateViewLayout(rootView, params)
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        updateVisibility()
+    }
+
+    private fun updateVisibility() {
+        val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        rootView.visibility = if (isLandscape || isFullscreenHidden) View.GONE else View.VISIBLE
+    }
+
+    private fun openSamsungWeather() {
+        try {
+            val intent = packageManager.getLaunchIntentForPackage("com.sec.android.daemonapp")
+            if (intent != null) {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(intent)
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun fetchWeather() {
+        val city = getSharedPreferences("weather_prefs", MODE_PRIVATE).getString("city", "Minsk") ?: "Minsk"
+        thread {
+            try {
+                val encodedCity = URLEncoder.encode(city, "UTF-8")
+                val geoJson = URL("https://open-meteo.com").readText()
+                val results = JSONObject(geoJson).optJSONArray("results") ?: return@thread
+                if (results.length() == 0) return@thread
+
+                val loc = results.getJSONObject(0)
+                val lat = loc.getDouble("latitude")
+                val lon = loc.getDouble("longitude")
+
+                val weatherJson = URL("https://open-meteo.com").readText()
+                val current = JSONObject(weatherJson).getJSONObject("current_weather")
+                val temp = Math.round(current.getDouble("temperature")).toInt()
+                val code = current.getInt("weathercode")
+                val isDay = current.getInt("is_day") == 1
+
+                val icon = mapWeatherCodeToEmoji(code, isDay)
+                handler.post {
+                    tvTemp.text = "${if (temp > 0) "+$temp" else "$temp"}°"
+                    tvIcon.text = icon
+                }
+            } catch (_: Exception) {}
+        }
+    }
+
+    private fun mapWeatherCodeToEmoji(code: Int, isDay: Boolean): String {
+        return when (code) {
+            0 -> if (isDay) "☀️" else "🌙"
+            1, 2 -> if (isDay) "⛅" else "☁️"
+            3 -> "☁️"
+            45, 48 -> "🌫️"
+            51, 53, 55, 61, 63, 65, 80, 81, 82 -> "🌧️"
+            71, 73, 75, 77, 85, 86 -> "❄️"
+            95, 96, 99 -> "⛈️"
+            else -> "🌡️"
+        }
+    }
+
+    private fun startForegroundNotification() {
+        val channelId = "weather_overlay_channel"
+        val channel = NotificationChannel(channelId, "Погода у камеры", NotificationManager.IMPORTANCE_MIN)
+        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+
+        val notification = NotificationCompat.Builder(this, channelId)
+            .setContentTitle("Погода у камеры активна")
+            .setSmallIcon(android.R.drawable.ic_menu_compass)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .build()
+
+        startForeground(1, notification)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        handler.removeCallbacks(weatherRunnable)
+        unregisterReceiver(updateReceiver)
+        if (::rootView.isInitialized && rootView.isAttachedToWindow) {
+            windowManager.removeView(rootView)
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+}
