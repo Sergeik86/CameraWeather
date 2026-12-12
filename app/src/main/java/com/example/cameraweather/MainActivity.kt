@@ -3,6 +3,7 @@ package com.example.cameraweather
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -45,14 +46,30 @@ class MainActivity : AppCompatActivity() {
         val btnStop = Button(this).apply {
             text = "3. Отключить островок"
             setOnClickListener {
+                prefs.edit().putBoolean("service_enabled", false).apply()
                 stopService(Intent(this@MainActivity, WeatherOverlayService::class.java))
                 Toast.makeText(this@MainActivity, "Островок отключен", Toast.LENGTH_SHORT).show()
             }
         }
         layout.addView(btnStop)
 
+        val btnBattery = Button(this).apply {
+            text = "Настройки батареи (для автозапуска Samsung)"
+            setOnClickListener {
+                try {
+                    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.parse("package:$packageName")
+                    }
+                    startActivity(intent)
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+            }
+        }
+        layout.addView(btnBattery)
+
         val btnReset = Button(this).apply {
-            text = "Сбросить позиции по умолчанию"
+            text = "Сбросить позиции и цвет по умолчанию"
             setOnClickListener {
                 prefs.edit()
                     .putInt("temp_x", -65)
@@ -62,12 +79,58 @@ class MainActivity : AppCompatActivity() {
                     .putInt("icon_y", 18)
                     .putInt("icon_size", 16)
                     .putInt("interval_min", 30)
+                    .putInt("font_color", Color.WHITE)
                     .apply()
                 recreate()
                 WeatherOverlayService.instance?.applyAllSettings()
             }
         }
         layout.addView(btnReset)
+
+        val colorTitle = TextView(this).apply {
+            text = "Цвет шрифта температуры:"
+            setPadding(0, 28, 0, 12)
+            textSize = 15f
+        }
+        layout.addView(colorTitle)
+
+        val colorRow1 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val colorRow2 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+
+        val colors = listOf(
+            "Белый" to Color.WHITE,
+            "Черный" to Color.BLACK,
+            "Желтый" to Color.parseColor("#FFD54F"),
+            "Голубой" to Color.parseColor("#4FC3F7"),
+            "Зеленый" to Color.parseColor("#81C784"),
+            "Красный" to Color.parseColor("#FF8A80")
+        )
+
+        colors.forEachIndexed { index, (name, colorVal) ->
+            val btnColor = Button(this).apply {
+                text = name
+                textSize = 12f
+                layoutParams = LinearLayout.LayoutParams(
+                    0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    1f
+                ).apply {
+                    setMargins(6, 4, 6, 4)
+                }
+                setOnClickListener {
+                    prefs.edit().putInt("font_color", colorVal).apply()
+                    WeatherOverlayService.instance?.applyAllSettings()
+                    Toast.makeText(this@MainActivity, "Цвет: $name", Toast.LENGTH_SHORT).show()
+                }
+            }
+            if (index < 3) colorRow1.addView(btnColor) else colorRow2.addView(btnColor)
+        }
+        layout.addView(colorRow1)
+        layout.addView(colorRow2)
 
         addSlider(layout, "Температура: Сдвиг X (лево/право)", "temp_x", -300, 300, -65)
         addSlider(layout, "Температура: Сдвиг Y (верх/низ)", "temp_y", -50, 250, 18)
@@ -138,6 +201,7 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Сначала выдайте разрешение Поверх других окон!", Toast.LENGTH_LONG).show()
             return
         }
+        prefs.edit().putBoolean("service_enabled", true).apply()
         val intent = Intent(this, WeatherOverlayService::class.java)
         stopService(intent)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
