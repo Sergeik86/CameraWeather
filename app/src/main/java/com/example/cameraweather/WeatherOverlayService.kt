@@ -25,7 +25,9 @@ import android.os.VibratorManager
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewConfiguration
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -53,6 +55,7 @@ class WeatherOverlayService : Service() {
     private var currentIcon = "☀️"
     private var tomorrowForecast = "Прогноз недоступен"
     private var isShowingTomorrow = false
+    private var isFullscreenHidden = false
 
     private val updateRunnable = object : Runnable {
         override fun run() {
@@ -116,7 +119,6 @@ class WeatherOverlayService : Service() {
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         val prefs = getSharedPreferences("weather_prefs", Context.MODE_PRIVATE)
 
-        // Прозрачный отступ вокруг текста и иконки увеличивает область нажатия
         val padH = dpToPx(14)
         val padV = dpToPx(10)
 
@@ -163,6 +165,21 @@ class WeatherOverlayService : Service() {
             y = prefs.getInt("offset_y", 25)
         }
 
+        // Автоскрытие, когда активное приложение (игра или видео) прячет строку состояния
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            overlayView.setOnApplyWindowInsetsListener { view, insets ->
+                val statusBarVisible = insets.isVisible(WindowInsets.Type.statusBars())
+                updateFullscreenVisibility(!statusBarVisible)
+                view.onApplyWindowInsets(insets)
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            overlayView.setOnSystemUiVisibilityChangeListener { visibility ->
+                val isFullscreen = (visibility and View.SYSTEM_UI_FLAG_FULLSCREEN) != 0
+                updateFullscreenVisibility(isFullscreen)
+            }
+        }
+
         var longPressTriggered = false
         var startX = 0f
         var startY = 0f
@@ -175,6 +192,7 @@ class WeatherOverlayService : Service() {
         }
 
         overlayView.setOnTouchListener { _, event ->
+            if (isFullscreenHidden) return@setOnTouchListener false
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     longPressTriggered = false
@@ -215,6 +233,12 @@ class WeatherOverlayService : Service() {
         windowManager.addView(overlayView, layoutParams)
     }
 
+    private fun updateFullscreenVisibility(hide: Boolean) {
+        if (isFullscreenHidden == hide) return
+        isFullscreenHidden = hide
+        overlayView.visibility = if (hide) View.INVISIBLE else View.VISIBLE
+    }
+
     private fun applyAppearanceSettings() {
         val prefs = getSharedPreferences("weather_prefs", Context.MODE_PRIVATE)
         val textSizeSp = prefs.getInt("text_size", 14).toFloat()
@@ -244,6 +268,11 @@ class WeatherOverlayService : Service() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         applyAppearanceSettings()
+        // Дополнительная проверка при повороте экрана в альбомный режим (видео, игры)
+        val isLandscape = newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE
+        if (isLandscape && Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            updateFullscreenVisibility(true)
+        }
     }
 
     private fun toggleTomorrowForecast() {
