@@ -122,6 +122,10 @@ class WeatherOverlayService : Service() {
         handler.post(fullscreenCheckRunnable)
     }
 
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        return START_STICKY
+    }
+
     private fun createProbeLayoutParams(): WindowManager.LayoutParams {
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -330,10 +334,15 @@ class WeatherOverlayService : Service() {
                 val tempX = prefs.getInt("temp_x", -65)
                 val tempY = prefs.getInt("temp_y", 18)
                 val tempSize = prefs.getInt("temp_size", 14).toFloat()
+                val fontColor = prefs.getInt("font_color", Color.WHITE)
 
                 val iconX = prefs.getInt("icon_x", 65)
                 val iconY = prefs.getInt("icon_y", 18)
                 val iconSize = prefs.getInt("icon_size", 16).toFloat()
+
+                tempTextView.setTextColor(fontColor)
+                val shadowColor = if (fontColor == Color.BLACK) Color.WHITE else Color.BLACK
+                tempTextView.setShadowLayer(4f, 0f, 2f, shadowColor)
 
                 tempTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, tempSize)
                 tempParams.x = (tempX * density).toInt()
