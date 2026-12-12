@@ -1,18 +1,18 @@
-def googleMirror = 'https://' + ['maven-central', 'storage-download', 'googleapis', 'com'].join('.') + '/maven2/'
-
 pluginManagement {
+    def mirror = 'https://' + ['maven-central', 'storage-download', 'googleapis', 'com'].join('.') + '/maven2/'
     repositories {
         google()
-        maven { url googleMirror }
+        maven { url mirror }
         mavenCentral()
         gradlePluginPortal()
     }
 }
 dependencyResolutionManagement {
+    def mirror = 'https://' + ['maven-central', 'storage-download', 'googleapis', 'com'].join('.') + '/maven2/'
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
-        maven { url googleMirror }
+        maven { url mirror }
         mavenCentral()
     }
 }
