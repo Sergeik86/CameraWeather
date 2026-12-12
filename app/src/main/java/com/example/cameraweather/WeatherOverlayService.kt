@@ -1,15 +1,21 @@
 package com.example.cameraweather
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.app.*
 import android.content.*
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.location.Location
+import android.location.LocationManager
 import android.os.*
 import android.util.TypedValue
 import android.view.*
 import android.widget.FrameLayout
 import android.widget.TextView
+import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -110,6 +116,8 @@ class WeatherOverlayService : Service() {
     private fun applyLayoutSettings() {
         val prefs = getSharedPreferences("weather_prefs", MODE_PRIVATE)
         val offsetY = prefs.getInt("pos_y", -25).toFloat()
+        val fontColor = prefs.getInt("font_color", Color.WHITE)
+
         params.y = 0
         tvTemp.translationY = offsetY
         tvIcon.translationY = offsetY
@@ -117,6 +125,11 @@ class WeatherOverlayService : Service() {
         tvIcon.translationX = prefs.getInt("icon_x", 95).toFloat()
         tvTemp.setTextSize(TypedValue.COMPLEX_UNIT_SP, prefs.getInt("temp_size", 17).toFloat())
         tvIcon.setTextSize(TypedValue.COMPLEX_UNIT_SP, prefs.getInt("icon_size", 18).toFloat())
+
+        tvTemp.setTextColor(fontColor)
+        val shadowColor = if (fontColor == Color.BLACK) Color.WHITE else Color.BLACK
+        tvTemp.setShadowLayer(4f, 1f, 1f, shadowColor)
+
         if (rootView.isAttachedToWindow) {
             windowManager.updateViewLayout(rootView, params)
         }
@@ -142,23 +155,57 @@ class WeatherOverlayService : Service() {
         } catch (_: Exception) {}
     }
 
+    @SuppressLint("MissingPermission")
+    private fun getGpsCoordinates(): Pair<Double, Double>? {
+        val fineGranted = ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val coarseGranted = ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (!fineGranted && !coarseGranted) return null
+
+        val lm = getSystemService(LOCATION_SERVICE) as LocationManager
+        val providers = lm.getProviders(true)
+        var bestLocation: Location? = null
+        for (provider in providers) {
+            val l = lm.getLastKnownLocation(provider) ?: continue
+            if (bestLocation == null || l.accuracy < bestLocation.accuracy) {
+                bestLocation = l
+            }
+        }
+        return bestLocation?.let { Pair(it.latitude, it.longitude) }
+    }
+
     private fun fetchWeather() {
-        val city = getSharedPreferences("weather_prefs", MODE_PRIVATE).getString("city", "Minsk") ?: "Minsk"
+        val prefs = getSharedPreferences("weather_prefs", MODE_PRIVATE)
+        val useGps = prefs.getBoolean("use_gps", false)
+        val city = prefs.getString("city", "Minsk") ?: "Minsk"
+
         thread {
             try {
-                val encodedCity = URLEncoder.encode(city, "UTF-8")
-                val geoHost = listOf("geocoding-api", "open-meteo", "com").joinToString(".")
-                val geoUrl = "https://$geoHost/v1/search?name=$encodedCity&count=1&language=ru&format=json"
-                val geoJson = httpGet(geoUrl)
-                val results = JSONObject(geoJson).optJSONArray("results")
-                if (results == null || results.length() == 0) {
-                    handler.post { tvTemp.text = "Город?" }
-                    return@thread
-                }
+                var lat: Double? = null
+                var lon: Double? = null
 
-                val loc = results.getJSONObject(0)
-                val lat = loc.getDouble("latitude")
-                val lon = loc.getDouble("longitude")
+                if (useGps) {
+                    val coords = getGpsCoordinates()
+                    if (coords != null) {
+                        lat = coords.first
+                        lon = coords.second
+                    } else {
+                        handler.post { tvTemp.text = "GPS?" }
+                        return@thread
+                    }
+                } else {
+                    val encodedCity = URLEncoder.encode(city, "UTF-8")
+                    val geoHost = listOf("geocoding-api", "open-meteo", "com").joinToString(".")
+                    val geoUrl = "https://$geoHost/v1/search?name=$encodedCity&count=1&language=ru&format=json"
+                    val geoJson = httpGet(geoUrl)
+                    val results = JSONObject(geoJson).optJSONArray("results")
+                    if (results == null || results.length() == 0) {
+                        handler.post { tvTemp.text = "Город?" }
+                        return@thread
+                    }
+                    val loc = results.getJSONObject(0)
+                    lat = loc.getDouble("latitude")
+                    lon = loc.getDouble("longitude")
+                }
 
                 val weatherHost = listOf("api", "open-meteo", "com").joinToString(".")
                 val weatherUrl = "https://$weatherHost/v1/forecast?latitude=$lat&longitude=$lon&current_weather=true"
@@ -202,26 +249,3 @@ class WeatherOverlayService : Service() {
 
     private fun startForegroundNotification() {
         val channelId = "weather_overlay_channel"
-        val channel = NotificationChannel(channelId, "Погода у камеры", NotificationManager.IMPORTANCE_LOW)
-        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
-
-        val notification = NotificationCompat.Builder(this, channelId)
-            .setContentTitle("Погода у камеры активна")
-            .setSmallIcon(android.R.drawable.ic_menu_compass)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .build()
-
-        startForeground(1, notification)
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        handler.removeCallbacks(weatherRunnable)
-        unregisterReceiver(updateReceiver)
-        if (::rootView.isInitialized && rootView.isAttachedToWindow) {
-            windowManager.removeView(rootView)
-        }
-    }
-
-    override fun onBind(intent: Intent?): IBinder? = null
-}
