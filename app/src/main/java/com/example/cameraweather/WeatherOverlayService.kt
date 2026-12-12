@@ -26,6 +26,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
@@ -42,6 +43,8 @@ class WeatherOverlayService : Service() {
 
     private lateinit var windowManager: WindowManager
     private lateinit var probeView: View
+    private lateinit var tempContainer: FrameLayout
+    private lateinit var iconContainer: FrameLayout
     private lateinit var tempTextView: TextView
     private lateinit var iconTextView: TextView
     private lateinit var tempParams: WindowManager.LayoutParams
@@ -101,14 +104,17 @@ class WeatherOverlayService : Service() {
         val probeParams = createProbeLayoutParams()
         windowManager.addView(probeView, probeParams)
 
-        tempTextView = createOverlayTextView("0°")
-        iconTextView = createOverlayTextView("❄️")
+        tempTextView = createInnerTextView("0°")
+        iconTextView = createInnerTextView("❄️")
+
+        tempContainer = createTouchContainer(tempTextView)
+        iconContainer = createTouchContainer(iconTextView)
 
         tempParams = createBaseLayoutParams()
         iconParams = createBaseLayoutParams()
 
-        windowManager.addView(tempTextView, tempParams)
-        windowManager.addView(iconTextView, iconParams)
+        windowManager.addView(tempContainer, tempParams)
+        windowManager.addView(iconContainer, iconParams)
 
         applyAllSettings()
         handler.post(updateRunnable)
@@ -136,8 +142,7 @@ class WeatherOverlayService : Service() {
         }
     }
 
-    @SuppressLint("ClickableViewAccessibility")
-    private fun createOverlayTextView(initialText: String): TextView {
+    private fun createInnerTextView(initialText: String): TextView {
         return TextView(this).apply {
             text = initialText
             setTextColor(Color.WHITE)
@@ -145,8 +150,31 @@ class WeatherOverlayService : Service() {
             setShadowLayer(4f, 0f, 2f, Color.BLACK)
             setBackgroundColor(Color.TRANSPARENT)
             includeFontPadding = false
-            setPadding(24, 24, 24, 28)
+            gravity = Gravity.CENTER
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun createTouchContainer(child: TextView): FrameLayout {
+        val density = resources.displayMetrics.density
+        val padHorizontal = (14 * density).toInt()
+        val padBottom = (22 * density).toInt()
+        val minSize = (46 * density).toInt()
+
+        return FrameLayout(this).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+            setPadding(padHorizontal, 0, padHorizontal, padBottom)
+            minimumWidth = minSize
+            minimumHeight = minSize
             isHapticFeedbackEnabled = true
+
+            val lp = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            }
+            addView(child, lp)
 
             var downX = 0f
             var downY = 0f
@@ -271,11 +299,11 @@ class WeatherOverlayService : Service() {
             val shouldHide = isLandscape || isHiddenInGame
             val targetVisibility = if (shouldHide) View.GONE else View.VISIBLE
 
-            if (tempTextView.visibility != targetVisibility) {
-                tempTextView.visibility = targetVisibility
+            if (tempContainer.visibility != targetVisibility) {
+                tempContainer.visibility = targetVisibility
             }
-            if (iconTextView.visibility != targetVisibility) {
-                iconTextView.visibility = targetVisibility
+            if (iconContainer.visibility != targetVisibility) {
+                iconContainer.visibility = targetVisibility
             }
         } catch (e: Exception) {
             e.printStackTrace()
@@ -299,12 +327,12 @@ class WeatherOverlayService : Service() {
                 tempTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, tempSize)
                 tempParams.x = (tempX * density).toInt()
                 tempParams.y = (tempY * density).toInt()
-                windowManager.updateViewLayout(tempTextView, tempParams)
+                windowManager.updateViewLayout(tempContainer, tempParams)
 
                 iconTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, iconSize)
                 iconParams.x = (iconX * density).toInt()
                 iconParams.y = (iconY * density).toInt()
-                windowManager.updateViewLayout(iconTextView, iconParams)
+                windowManager.updateViewLayout(iconContainer, iconParams)
             } catch (e: Exception) {
                 e.printStackTrace()
             }
@@ -414,8 +442,8 @@ class WeatherOverlayService : Service() {
         handler.removeCallbacks(revertToTodayRunnable)
         try {
             windowManager.removeView(probeView)
-            windowManager.removeView(tempTextView)
-            windowManager.removeView(iconTextView)
+            windowManager.removeView(tempContainer)
+            windowManager.removeView(iconContainer)
         } catch (e: Exception) {
             e.printStackTrace()
         }
