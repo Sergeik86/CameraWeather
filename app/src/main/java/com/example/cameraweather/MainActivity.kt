@@ -61,10 +61,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         fun addSlider(label: String, key: String, min: Int, max: Int, defaultVal: Int) {
-            val tv = TextView(this).apply { text = "$label: ${prefs.getInt(key, defaultVal)}" }
+            val currentVal = prefs.getInt(key, defaultVal).coerceIn(min, max)
+            val tv = TextView(this).apply { text = "$label: $currentVal" }
             val sb = SeekBar(this).apply {
                 this.max = max - min
-                progress = prefs.getInt(key, defaultVal) - min
+                progress = currentVal - min
                 setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
                         val value = p + min
@@ -80,11 +81,11 @@ class MainActivity : AppCompatActivity() {
             layout.addView(sb)
         }
 
-        addSlider("Сдвиг по вертикали (Y)", "pos_y", 0, 150, 25)
-        addSlider("Сдвиг температуры влево/вправо (X)", "temp_x", -300, 0, -95)
+        addSlider("Сдвиг по вертикали (Y)", "pos_y", -80, 100, -25)
+        addSlider("Сдвиг температуры влево/вправо (X)", "temp_x", -300, 0, -85)
         addSlider("Сдвиг иконки влево/вправо (X)", "icon_x", 0, 300, 95)
-        addSlider("Размер шрифта температуры", "temp_size", 10, 26, 14)
-        addSlider("Размер иконки погоды", "icon_size", 10, 28, 16)
+        addSlider("Размер шрифта температуры", "temp_size", 10, 26, 17)
+        addSlider("Размер иконки погоды", "icon_size", 10, 28, 18)
 
         val btnStart = Button(this).apply {
             text = "2. Запустить / Обновить островок"
