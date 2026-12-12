@@ -45,8 +45,8 @@ class MainActivity : AppCompatActivity() {
         val btnStop = Button(this).apply {
             text = "3. Отключить островок"
             setOnClickListener {
-                stopService(Intent(this, WeatherOverlayService::class.java))
-                Toast.makeText(this, "Островок отключен", Toast.LENGTH_SHORT).show()
+                stopService(Intent(this@MainActivity, WeatherOverlayService::class.java))
+                Toast.makeText(this@MainActivity, "Островок отключен", Toast.LENGTH_SHORT).show()
             }
         }
         layout.addView(btnStop)
