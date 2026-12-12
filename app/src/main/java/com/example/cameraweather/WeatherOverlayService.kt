@@ -39,6 +39,7 @@ class WeatherOverlayService : Service() {
     }
 
     private lateinit var windowManager: WindowManager
+    private lateinit var probeView: View
     private lateinit var tempTextView: TextView
     private lateinit var iconTextView: TextView
     private lateinit var tempParams: WindowManager.LayoutParams
@@ -71,7 +72,7 @@ class WeatherOverlayService : Service() {
     private val fullscreenCheckRunnable = object : Runnable {
         override fun run() {
             checkFullscreenAndVisibility()
-            handler.postDelayed(this, 400L)
+            handler.postDelayed(this, 350L)
         }
     }
 
@@ -80,6 +81,12 @@ class WeatherOverlayService : Service() {
         instance = this
         startForegroundNotification()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+
+        probeView = View(this).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+        }
+        val probeParams = createProbeLayoutParams()
+        windowManager.addView(probeView, probeParams)
 
         tempTextView = createOverlayTextView("0°")
         iconTextView = createOverlayTextView("❄️")
@@ -93,6 +100,26 @@ class WeatherOverlayService : Service() {
         applyAllSettings()
         handler.post(updateRunnable)
         handler.post(fullscreenCheckRunnable)
+    }
+
+    private fun createProbeLayoutParams(): WindowManager.LayoutParams {
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+
+        return WindowManager.LayoutParams(
+            1,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            type,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+        }
     }
 
     private fun createOverlayTextView(initialText: String): TextView {
@@ -197,13 +224,13 @@ class WeatherOverlayService : Service() {
             val isLocked = km?.isKeyguardLocked == true
 
             val rect = Rect()
-            tempTextView.getWindowVisibleDisplayFrame(rect)
+            probeView.getWindowVisibleDisplayFrame(rect)
 
-            val isStatusBarHidden = if (!isLocked && rect.width() > 0 && rect.height() > 0 && rect.top == 0) {
-                true
+            val isStatusBarHidden = if (!isLocked && rect.width() > 0 && rect.height() > 0) {
+                rect.top == 0
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val insets = tempTextView.rootWindowInsets
-                if (insets != null && tempTextView.visibility == View.VISIBLE) {
+                val insets = probeView.rootWindowInsets
+                if (insets != null) {
                     !insets.isVisible(WindowInsets.Type.statusBars())
                 } else {
                     false
@@ -345,7 +372,7 @@ class WeatherOverlayService : Service() {
         val notification = NotificationCompat.Builder(this, channelId)
             .setContentTitle("Островок погоды активен")
             .setContentText("Отображение температуры вокруг камеры")
-            .setSmallIcon(android.R.drawable.ic_menu_compass)
+            .setSmallIcon(android.R.drawable.ic_menu_myplaces)
             .build()
         startForeground(1, notification)
     }
@@ -357,6 +384,7 @@ class WeatherOverlayService : Service() {
         handler.removeCallbacks(fullscreenCheckRunnable)
         handler.removeCallbacks(revertToTodayRunnable)
         try {
+            windowManager.removeView(probeView)
             windowManager.removeView(tempTextView)
             windowManager.removeView(iconTextView)
         } catch (e: Exception) {
