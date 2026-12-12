@@ -234,15 +234,7 @@ class WeatherOverlayService : Service() {
             val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
             val isLocked = km?.isKeyguardLocked == true
 
-            val loc = IntArray(2)
-            probeView.getLocationOnScreen(loc)
-            val topInset = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                probeView.rootWindowInsets?.getInsets(WindowInsets.Type.statusBars())?.top ?: 0
-            } else {
-                0
-            }
-
-            val isHiddenInGame = !isLocked && (!isStatusBarVisibleNow || (probeView.isAttachedToWindow && topInset == 0 && probeView.height > 0))
+            val isHiddenInGame = !isLocked && !isStatusBarVisibleNow
             val shouldHide = isLandscape || isHiddenInGame
             val targetVisibility = if (shouldHide) View.GONE else View.VISIBLE
 
@@ -376,7 +368,7 @@ class WeatherOverlayService : Service() {
         val notification = NotificationCompat.Builder(this, channelId)
             .setContentTitle("Островок погоды активен")
             .setContentText("Отображение температуры вокруг камеры")
-            .setSmallIcon(android.R.drawable.ic_menu_myplaces)
+            .setSmallIcon(R.drawable.ic_weather_launcher)
             .build()
         startForeground(1, notification)
     }
