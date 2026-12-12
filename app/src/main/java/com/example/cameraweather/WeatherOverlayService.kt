@@ -21,7 +21,9 @@ import android.os.Vibrator
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.TextView
@@ -30,6 +32,7 @@ import androidx.core.app.NotificationCompat
 import org.json.JSONObject
 import java.net.URL
 import java.util.concurrent.Executors
+import kotlin.math.abs
 
 class WeatherOverlayService : Service() {
 
@@ -133,6 +136,7 @@ class WeatherOverlayService : Service() {
         }
     }
 
+    @SuppressLint("ClickableViewAccessibility")
     private fun createOverlayTextView(initialText: String): TextView {
         return TextView(this).apply {
             text = initialText
@@ -141,20 +145,49 @@ class WeatherOverlayService : Service() {
             setShadowLayer(4f, 0f, 2f, Color.BLACK)
             setBackgroundColor(Color.TRANSPARENT)
             includeFontPadding = false
-            setPadding(18, 12, 18, 12)
-            isClickable = true
-            isLongClickable = true
+            setPadding(24, 24, 24, 28)
             isHapticFeedbackEnabled = true
 
-            setOnClickListener {
-                vibrateShort(this)
-                toggleTomorrowForecast()
-            }
+            var downX = 0f
+            var downY = 0f
+            var longPressTriggered = false
+            val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
 
-            setOnLongClickListener {
+            val longPressRunnable = Runnable {
+                longPressTriggered = true
                 vibrateStrong(this)
                 openSamsungWeather()
-                true
+            }
+
+            setOnTouchListener { v, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downX = event.rawX
+                        downY = event.rawY
+                        longPressTriggered = false
+                        handler.postDelayed(longPressRunnable, 450L)
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        if (abs(event.rawX - downX) > touchSlop || abs(event.rawY - downY) > touchSlop) {
+                            handler.removeCallbacks(longPressRunnable)
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        handler.removeCallbacks(longPressRunnable)
+                        if (!longPressTriggered) {
+                            vibrateShort(v)
+                            toggleTomorrowForecast()
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        handler.removeCallbacks(longPressRunnable)
+                        true
+                    }
+                    else -> false
+                }
             }
         }
     }
