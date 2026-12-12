@@ -6,18 +6,23 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.location.LocationManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.View
-import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.TextView
 import android.widget.Toast
@@ -40,7 +45,6 @@ class WeatherOverlayService : Service() {
 
     private val handler = Handler(Looper.getMainLooper())
     private val executor = Executors.newSingleThreadExecutor()
-    private var isFullscreenHidden = false
 
     private val updateRunnable = object : Runnable {
         override fun run() {
@@ -48,6 +52,13 @@ class WeatherOverlayService : Service() {
             val prefs = getSharedPreferences("weather_overlay_prefs", Context.MODE_PRIVATE)
             val intervalMin = prefs.getInt("interval_min", 30).coerceAtLeast(5)
             handler.postDelayed(this, intervalMin * 60 * 1000L)
+        }
+    }
+
+    private val fullscreenCheckRunnable = object : Runnable {
+        override fun run() {
+            checkFullscreenAndVisibility()
+            handler.postDelayed(this, 400L)
         }
     }
 
@@ -63,13 +74,12 @@ class WeatherOverlayService : Service() {
         tempParams = createBaseLayoutParams()
         iconParams = createBaseLayoutParams()
 
-        setupFullscreenDetector()
-
         windowManager.addView(tempTextView, tempParams)
         windowManager.addView(iconTextView, iconParams)
 
         applyAllSettings()
         handler.post(updateRunnable)
+        handler.post(fullscreenCheckRunnable)
     }
 
     private fun createOverlayTextView(initialText: String): TextView {
@@ -80,10 +90,55 @@ class WeatherOverlayService : Service() {
             setShadowLayer(4f, 0f, 2f, Color.BLACK)
             setBackgroundColor(Color.TRANSPARENT)
             includeFontPadding = false
+            setPadding(18, 12, 18, 12)
+            isClickable = true
+            isLongClickable = true
+            isHapticFeedbackEnabled = true
+
+            setOnClickListener {
+                vibrateShort(this)
+                fetchWeather()
+                Toast.makeText(context, "Обновление погоды...", Toast.LENGTH_SHORT).show()
+            }
+
             setOnLongClickListener {
+                vibrateStrong(this)
                 openSamsungWeather()
                 true
             }
+        }
+    }
+
+    private fun vibrateShort(view: View) {
+        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        triggerVibrator(25L)
+    }
+
+    private fun vibrateStrong(view: View) {
+        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        triggerVibrator(55L)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun triggerVibrator(durationMs: Long) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val vm = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
+                vm.defaultVibrator.vibrate(
+                    VibrationEffect.createOneShot(durationMs, VibrationEffect.DEFAULT_AMPLITUDE)
+                )
+            } else {
+                val v = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    v.vibrate(
+                        VibrationEffect.createOneShot(durationMs, VibrationEffect.DEFAULT_AMPLITUDE)
+                    )
+                } else {
+                    v.vibrate(durationMs)
+                }
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
         }
     }
 
@@ -112,19 +167,31 @@ class WeatherOverlayService : Service() {
         }
     }
 
-    private fun setupFullscreenDetector() {
-        tempTextView.setOnApplyWindowInsetsListener { _, insets ->
-            val statusBarVisible = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                insets.isVisible(WindowInsets.Type.statusBars())
+    private fun checkFullscreenAndVisibility() {
+        try {
+            val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+            val rect = Rect()
+            tempTextView.getWindowVisibleDisplayFrame(rect)
+
+            val isStatusBarHidden = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val metrics = windowManager.currentWindowMetrics
+                val insets = metrics.windowInsets
+                !insets.isVisible(android.view.WindowInsets.Type.statusBars())
             } else {
-                @Suppress("DEPRECATION")
-                insets.systemWindowInsetTop > 0
+                rect.top == 0
             }
-            isFullscreenHidden = !statusBarVisible
-            val targetVisibility = if (isFullscreenHidden) View.GONE else View.VISIBLE
-            tempTextView.visibility = targetVisibility
-            iconTextView.visibility = targetVisibility
-            insets
+
+            val shouldHide = isLandscape || isStatusBarHidden
+            val targetVisibility = if (shouldHide) View.GONE else View.VISIBLE
+
+            if (tempTextView.visibility != targetVisibility) {
+                tempTextView.visibility = targetVisibility
+            }
+            if (iconTextView.visibility != targetVisibility) {
+                iconTextView.visibility = targetVisibility
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
         }
     }
 
@@ -238,6 +305,7 @@ class WeatherOverlayService : Service() {
         super.onDestroy()
         instance = null
         handler.removeCallbacks(updateRunnable)
+        handler.removeCallbacks(fullscreenCheckRunnable)
         try {
             windowManager.removeView(tempTextView)
             windowManager.removeView(iconTextView)
