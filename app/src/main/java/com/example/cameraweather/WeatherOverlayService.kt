@@ -1,6 +1,7 @@
 package com.example.cameraweather
 
 import android.annotation.SuppressLint
+import android.app.KeyguardManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
@@ -46,9 +47,21 @@ class WeatherOverlayService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private val executor = Executors.newSingleThreadExecutor()
 
+    private var currentTempStr = "0°"
+    private var currentIconStr = "❄️"
+    private var tomorrowTempStr = "0°"
+    private var tomorrowIconStr = "❄️"
+    private var showingTomorrow = false
+
+    private val revertToTodayRunnable = Runnable {
+        showingTomorrow = false
+        tempTextView.text = currentTempStr
+        iconTextView.text = currentIconStr
+    }
+
     private val updateRunnable = object : Runnable {
         override fun run() {
-            fetchWeather()
+            fetchWeather(false)
             val prefs = getSharedPreferences("weather_overlay_prefs", Context.MODE_PRIVATE)
             val intervalMin = prefs.getInt("interval_min", 30).coerceAtLeast(5)
             handler.postDelayed(this, intervalMin * 60 * 1000L)
@@ -68,7 +81,7 @@ class WeatherOverlayService : Service() {
         startForegroundNotification()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
 
-        tempTextView = createOverlayTextView("-3°")
+        tempTextView = createOverlayTextView("0°")
         iconTextView = createOverlayTextView("❄️")
 
         tempParams = createBaseLayoutParams()
@@ -97,8 +110,7 @@ class WeatherOverlayService : Service() {
 
             setOnClickListener {
                 vibrateShort(this)
-                fetchWeather()
-                Toast.makeText(context, "Обновление погоды...", Toast.LENGTH_SHORT).show()
+                toggleTomorrowForecast()
             }
 
             setOnLongClickListener {
@@ -106,6 +118,22 @@ class WeatherOverlayService : Service() {
                 openSamsungWeather()
                 true
             }
+        }
+    }
+
+    private fun toggleTomorrowForecast() {
+        handler.removeCallbacks(revertToTodayRunnable)
+        if (!showingTomorrow) {
+            showingTomorrow = true
+            tempTextView.text = tomorrowTempStr
+            iconTextView.text = tomorrowIconStr
+            Toast.makeText(this, "Прогноз на завтра: $tomorrowTempStr $tomorrowIconStr", Toast.LENGTH_SHORT).show()
+            handler.postDelayed(revertToTodayRunnable, 5000L)
+        } else {
+            showingTomorrow = false
+            tempTextView.text = currentTempStr
+            iconTextView.text = currentIconStr
+            fetchWeather(true)
         }
     }
 
@@ -165,18 +193,23 @@ class WeatherOverlayService : Service() {
     private fun checkFullscreenAndVisibility() {
         try {
             val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+            val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+            val isLocked = km?.isKeyguardLocked == true
+
             val rect = Rect()
             tempTextView.getWindowVisibleDisplayFrame(rect)
 
-            val isStatusBarHidden = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val isStatusBarHidden = if (!isLocked && rect.width() > 0 && rect.height() > 0 && rect.top == 0) {
+                true
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 val insets = tempTextView.rootWindowInsets
-                if (insets != null) {
+                if (insets != null && tempTextView.visibility == View.VISIBLE) {
                     !insets.isVisible(WindowInsets.Type.statusBars())
                 } else {
-                    rect.top == 0
+                    false
                 }
             } else {
-                rect.top == 0
+                false
             }
 
             val shouldHide = isLandscape || isStatusBarHidden
@@ -223,7 +256,7 @@ class WeatherOverlayService : Service() {
     }
 
     @SuppressLint("MissingPermission")
-    private fun fetchWeather() {
+    private fun fetchWeather(notify: Boolean) {
         executor.execute {
             try {
                 val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
@@ -233,19 +266,37 @@ class WeatherOverlayService : Service() {
                 val lat = loc?.latitude ?: 53.9
                 val lon = loc?.longitude ?: 27.56
 
-                val url = "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current_weather=true"
+                val url = "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current_weather=true&daily=weathercode,temperature_2m_max&timezone=auto&forecast_days=2"
                 val jsonStr = URL(url).readText()
-                val current = JSONObject(jsonStr).getJSONObject("current_weather")
+                val root = JSONObject(jsonStr)
+
+                val current = root.getJSONObject("current_weather")
                 val temp = Math.round(current.getDouble("temperature")).toInt()
                 val code = current.getInt("weathercode")
 
                 val sign = if (temp > 0) "+" else ""
-                val tempStr = "$sign${temp}°"
-                val iconStr = mapWeatherCodeToEmoji(code)
+                currentTempStr = "$sign${temp}°"
+                currentIconStr = mapWeatherCodeToEmoji(code)
+
+                val daily = root.getJSONObject("daily")
+                val maxTemps = daily.getJSONArray("temperature_2m_max")
+                val codes = daily.getJSONArray("weathercode")
+                if (maxTemps.length() > 1 && codes.length() > 1) {
+                    val tTemp = Math.round(maxTemps.getDouble(1)).toInt()
+                    val tCode = codes.getInt(1)
+                    val tSign = if (tTemp > 0) "+" else ""
+                    tomorrowTempStr = "$tSign${tTemp}°"
+                    tomorrowIconStr = mapWeatherCodeToEmoji(tCode)
+                }
 
                 handler.post {
-                    tempTextView.text = tempStr
-                    iconTextView.text = iconStr
+                    if (!showingTomorrow) {
+                        tempTextView.text = currentTempStr
+                        iconTextView.text = currentIconStr
+                    }
+                    if (notify) {
+                        Toast.makeText(this, "Погода обновлена", Toast.LENGTH_SHORT).show()
+                    }
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
@@ -304,6 +355,7 @@ class WeatherOverlayService : Service() {
         instance = null
         handler.removeCallbacks(updateRunnable)
         handler.removeCallbacks(fullscreenCheckRunnable)
+        handler.removeCallbacks(revertToTodayRunnable)
         try {
             windowManager.removeView(tempTextView)
             windowManager.removeView(iconTextView)
