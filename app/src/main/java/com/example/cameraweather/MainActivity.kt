@@ -3,7 +3,6 @@ package com.example.cameraweather
 import android.Manifest
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -42,6 +41,15 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { startOverlayService() }
         }
         layout.addView(btnStart)
+
+        val btnStop = Button(this).apply {
+            text = "3. Отключить островок"
+            setOnClickListener {
+                stopService(Intent(this, WeatherOverlayService::class.java))
+                Toast.makeText(this, "Островок отключен", Toast.LENGTH_SHORT).show()
+            }
+        }
+        layout.addView(btnStop)
 
         val btnReset = Button(this).apply {
             text = "Сбросить позиции по умолчанию"
@@ -131,6 +139,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val intent = Intent(this, WeatherOverlayService::class.java)
+        stopService(intent)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             startForegroundService(intent)
         } else {
