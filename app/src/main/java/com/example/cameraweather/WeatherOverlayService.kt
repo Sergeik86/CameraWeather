@@ -83,6 +83,10 @@ class WeatherOverlayService : Service() {
         }
     }
 
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        return START_STICKY
+    }
+
     override fun onCreate() {
         super.onCreate()
         instance = this
@@ -120,10 +124,6 @@ class WeatherOverlayService : Service() {
         applyAllSettings()
         handler.post(updateRunnable)
         handler.post(fullscreenCheckRunnable)
-    }
-
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        return START_STICKY
     }
 
     private fun createProbeLayoutParams(): WindowManager.LayoutParams {
@@ -334,16 +334,21 @@ class WeatherOverlayService : Service() {
                 val tempX = prefs.getInt("temp_x", -65)
                 val tempY = prefs.getInt("temp_y", 18)
                 val tempSize = prefs.getInt("temp_size", 14).toFloat()
-                val fontColor = prefs.getInt("font_color", Color.WHITE)
 
                 val iconX = prefs.getInt("icon_x", 65)
                 val iconY = prefs.getInt("icon_y", 18)
                 val iconSize = prefs.getInt("icon_size", 16).toFloat()
 
-                tempTextView.setTextColor(fontColor)
-                val shadowColor = if (fontColor == Color.BLACK) Color.WHITE else Color.BLACK
-                tempTextView.setShadowLayer(4f, 0f, 2f, shadowColor)
+                val colorHex = prefs.getString("text_color", "#FFFFFF") ?: "#FFFFFF"
+                val parsedColor = try {
+                    Color.parseColor(colorHex)
+                } catch (e: Exception) {
+                    Color.WHITE
+                }
+                val shadowColor = if (colorHex == "#111111") Color.WHITE else Color.BLACK
 
+                tempTextView.setTextColor(parsedColor)
+                tempTextView.setShadowLayer(4f, 0f, 2f, shadowColor)
                 tempTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, tempSize)
                 tempParams.x = (tempX * density).toInt()
                 tempParams.y = (tempY * density).toInt()
@@ -359,16 +364,30 @@ class WeatherOverlayService : Service() {
         }
     }
 
+    fun refreshWeatherNow() {
+        fetchWeather(true)
+    }
+
     @SuppressLint("MissingPermission")
     private fun fetchWeather(notify: Boolean) {
         executor.execute {
             try {
-                val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
-                val loc = lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
-                    ?: lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+                val prefs = getSharedPreferences("weather_overlay_prefs", Context.MODE_PRIVATE)
+                val isManual = prefs.getBoolean("manual_location_mode", false)
 
-                val lat = loc?.latitude ?: 53.9
-                val lon = loc?.longitude ?: 27.56
+                val lat: Double
+                val lon: Double
+
+                if (isManual) {
+                    lat = prefs.getFloat("manual_lat", 53.9f).toDouble()
+                    lon = prefs.getFloat("manual_lon", 27.56f).toDouble()
+                } else {
+                    val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+                    val loc = lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+                        ?: lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+                    lat = loc?.latitude ?: 53.9
+                    lon = loc?.longitude ?: 27.56
+                }
 
                 val url = "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current_weather=true&daily=weathercode,temperature_2m_max&timezone=auto&forecast_days=2"
                 val jsonStr = URL(url).readText()
@@ -399,7 +418,12 @@ class WeatherOverlayService : Service() {
                         iconTextView.text = currentIconStr
                     }
                     if (notify) {
-                        Toast.makeText(this, "Погода обновлена", Toast.LENGTH_SHORT).show()
+                        val sourceLabel = if (isManual) {
+                            prefs.getString("manual_city_name", "город")
+                        } else {
+                            "GPS"
+                        }
+                        Toast.makeText(this, "Погода обновлена ($sourceLabel)", Toast.LENGTH_SHORT).show()
                     }
                 }
             } catch (e: Exception) {
