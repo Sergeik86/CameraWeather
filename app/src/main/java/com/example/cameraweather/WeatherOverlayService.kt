@@ -144,12 +144,14 @@ class WeatherOverlayService : Service() {
         } catch (_: Exception) {}
     }
 
-    private fun fetchWeather() {
+        private fun fetchWeather() {
         val city = getSharedPreferences("weather_prefs", MODE_PRIVATE).getString("city", "Minsk") ?: "Minsk"
         thread {
             try {
                 val encodedCity = URLEncoder.encode(city, "UTF-8")
-                val geoJson = URL("https://open-meteo.com").readText()
+                val geoHost = listOf("geocoding-api", "open-meteo", "com").joinToString(".")
+                val geoUrl = "https://$geoHost/v1/search?name=$encodedCity&count=1&language=ru&format=json"
+                val geoJson = URL(geoUrl).readText()
                 val results = JSONObject(geoJson).optJSONArray("results") ?: return@thread
                 if (results.length() == 0) return@thread
 
@@ -157,7 +159,9 @@ class WeatherOverlayService : Service() {
                 val lat = loc.getDouble("latitude")
                 val lon = loc.getDouble("longitude")
 
-                val weatherJson = URL("https://open-meteo.com").readText()
+                val weatherHost = listOf("api", "open-meteo", "com").joinToString(".")
+                val weatherUrl = "https://$weatherHost/v1/forecast?latitude=$lat&longitude=$lon&current_weather=true"
+                val weatherJson = URL(weatherUrl).readText()
                 val current = JSONObject(weatherJson).getJSONObject("current_weather")
                 val temp = Math.round(current.getDouble("temperature")).toInt()
                 val code = current.getInt("weathercode")
@@ -171,6 +175,7 @@ class WeatherOverlayService : Service() {
             } catch (_: Exception) {}
         }
     }
+
 
     private fun mapWeatherCodeToEmoji(code: Int, isDay: Boolean): String {
         return when (code) {
