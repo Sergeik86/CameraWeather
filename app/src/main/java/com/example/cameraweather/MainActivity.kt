@@ -4,10 +4,13 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.View
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
@@ -17,10 +20,18 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        val permsToRequest = mutableListOf(
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
-            }
+            permsToRequest.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        val missingPerms = permsToRequest.filter {
+            checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missingPerms.isNotEmpty()) {
+            ActivityCompat.requestPermissions(this, missingPerms.toTypedArray(), 101)
         }
 
         val prefs = getSharedPreferences("weather_prefs", Context.MODE_PRIVATE)
@@ -30,6 +41,13 @@ class MainActivity : AppCompatActivity() {
             setPadding(48, 48, 48, 48)
         }
         scroll.addView(layout)
+
+        fun sendServiceCommand(actionName: String) {
+            val intent = Intent(actionName).apply {
+                setPackage(packageName)
+            }
+            sendBroadcast(intent)
+        }
 
         val btnPerm = Button(this).apply {
             text = "1. Разрешить показ поверх окон"
@@ -41,9 +59,29 @@ class MainActivity : AppCompatActivity() {
         layout.addView(btnPerm)
 
         val etCity = EditText(this).apply {
-            hint = "Город (например: Minsk)"
+            hint = "Город (если выключен GPS)"
             setText(prefs.getString("city", "Minsk"))
         }
+
+        val switchGps = Switch(this).apply {
+            text = "Автоопределение города по GPS"
+            isChecked = prefs.getBoolean("use_gps", false)
+            setPadding(0, 24, 0, 24)
+            etCity.isEnabled = !isChecked
+            setOnCheckedChangeListener { _, isChecked ->
+                prefs.edit().putBoolean("use_gps", isChecked).apply()
+                etCity.isEnabled = !isChecked
+                if (isChecked) {
+                    ActivityCompat.requestPermissions(
+                        this@MainActivity,
+                        arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION),
+                        102
+                    )
+                }
+                sendServiceCommand("FORCE_WEATHER_UPDATE")
+            }
+        }
+        layout.addView(switchGps)
         layout.addView(etCity)
 
         val etInterval = EditText(this).apply {
@@ -53,12 +91,45 @@ class MainActivity : AppCompatActivity() {
         }
         layout.addView(etInterval)
 
-        fun sendServiceCommand(actionName: String) {
-            val intent = Intent(actionName).apply {
-                setPackage(packageName)
-            }
-            sendBroadcast(intent)
+        val tvColor = TextView(this).apply {
+            text = "Цвет шрифта температуры:"
+            setPadding(0, 24, 0, 12)
         }
+        layout.addView(tvColor)
+
+        val colorRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 0, 0, 24)
+        }
+        val colors = listOf(
+            Color.WHITE,
+            Color.BLACK,
+            Color.parseColor("#FFD54F"),
+            Color.parseColor("#4FC3F7"),
+            Color.parseColor("#81C784"),
+            Color.parseColor("#FF8A65"),
+            Color.parseColor("#F06292")
+        )
+        for (c in colors) {
+            val circle = View(this).apply {
+                val size = 84
+                layoutParams = LinearLayout.LayoutParams(size, size).apply {
+                    setMargins(0, 0, 18, 0)
+                }
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(c)
+                    setStroke(4, Color.GRAY)
+                }
+                setOnClickListener {
+                    prefs.edit().putInt("font_color", c).apply()
+                    sendServiceCommand("UPDATE_OVERLAY_UI")
+                    Toast.makeText(this@MainActivity, "Цвет применен", Toast.LENGTH_SHORT).show()
+                }
+            }
+            colorRow.addView(circle)
+        }
+        layout.addView(colorRow)
 
         fun addSlider(label: String, key: String, min: Int, max: Int, defaultVal: Int) {
             val currentVal = prefs.getInt(key, defaultVal).coerceIn(min, max)
@@ -96,6 +167,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 prefs.edit()
                     .putString("city", etCity.text.toString().trim())
+                    .putBoolean("use_gps", switchGps.isChecked)
                     .putInt("interval", etInterval.text.toString().toIntOrNull()?.coerceAtLeast(5) ?: 30)
                     .apply()
 
