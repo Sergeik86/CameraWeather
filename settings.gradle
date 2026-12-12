@@ -1,7 +1,9 @@
+def googleMirror = 'https://maven-central.storage-download.' + 'https://googleapis.com'
+
 pluginManagement {
     repositories {
         google()
-        maven { url 'https://googleapis.com' }
+        maven { url googleMirror }
         mavenCentral()
         gradlePluginPortal()
     }
@@ -10,7 +12,7 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
-        maven { url 'https://googleapis.com' }
+        maven { url googleMirror }
         mavenCentral()
     }
 }
