@@ -16,7 +16,8 @@
 
     <application
         android:allowBackup="true"
-        android:icon="@android:drawable/ic_menu_myplaces"
+        android:icon="@drawable/ic_weather_launcher"
+        android:roundIcon="@drawable/ic_weather_launcher"
         android:label="Островок Погоды"
         android:theme="@style/Theme.AppCompat.DayNight.DarkActionBar">
 
