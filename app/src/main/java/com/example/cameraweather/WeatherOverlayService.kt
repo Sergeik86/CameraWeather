@@ -61,12 +61,12 @@ class WeatherOverlayService : Service() {
         tvTemp = TextView(this).apply {
             text = "--°"
             setTextColor(Color.WHITE)
-            setShadowLayer(4f, 1f, 1f, Color.BLACK)
+            setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
         }
 
         tvIcon = TextView(this).apply {
             text = "⏳"
-            setShadowLayer(4f, 1f, 1f, Color.BLACK)
+            setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
         }
 
         val lpTemp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
@@ -127,8 +127,8 @@ class WeatherOverlayService : Service() {
         tvIcon.setTextSize(TypedValue.COMPLEX_UNIT_SP, prefs.getInt("icon_size", 18).toFloat())
 
         tvTemp.setTextColor(fontColor)
-        val shadowColor = if (fontColor == Color.BLACK) Color.WHITE else Color.BLACK
-        tvTemp.setShadowLayer(4f, 1f, 1f, shadowColor)
+        tvTemp.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
+        tvIcon.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
 
         if (rootView.isAttachedToWindow) {
             windowManager.updateViewLayout(rootView, params)
