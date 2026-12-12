@@ -109,11 +109,14 @@ class WeatherOverlayService : Service() {
 
     private fun applyLayoutSettings() {
         val prefs = getSharedPreferences("weather_prefs", MODE_PRIVATE)
-        params.y = prefs.getInt("pos_y", 25)
-        tvTemp.translationX = prefs.getInt("temp_x", -95).toFloat()
+        val offsetY = prefs.getInt("pos_y", -25).toFloat()
+        params.y = 0
+        tvTemp.translationY = offsetY
+        tvIcon.translationY = offsetY
+        tvTemp.translationX = prefs.getInt("temp_x", -85).toFloat()
         tvIcon.translationX = prefs.getInt("icon_x", 95).toFloat()
-        tvTemp.setTextSize(TypedValue.COMPLEX_UNIT_SP, prefs.getInt("temp_size", 14).toFloat())
-        tvIcon.setTextSize(TypedValue.COMPLEX_UNIT_SP, prefs.getInt("icon_size", 16).toFloat())
+        tvTemp.setTextSize(TypedValue.COMPLEX_UNIT_SP, prefs.getInt("temp_size", 17).toFloat())
+        tvIcon.setTextSize(TypedValue.COMPLEX_UNIT_SP, prefs.getInt("icon_size", 18).toFloat())
         if (rootView.isAttachedToWindow) {
             windowManager.updateViewLayout(rootView, params)
         }
