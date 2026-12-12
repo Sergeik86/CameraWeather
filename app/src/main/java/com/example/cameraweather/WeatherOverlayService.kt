@@ -249,3 +249,26 @@ class WeatherOverlayService : Service() {
 
     private fun startForegroundNotification() {
         val channelId = "weather_overlay_channel"
+        val channel = NotificationChannel(channelId, "Погода у камеры", NotificationManager.IMPORTANCE_LOW)
+        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+
+        val notification = NotificationCompat.Builder(this, channelId)
+            .setContentTitle("Погода у камеры активна")
+            .setSmallIcon(R.drawable.ic_launcher)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+
+        startForeground(1, notification)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        handler.removeCallbacks(weatherRunnable)
+        unregisterReceiver(updateReceiver)
+        if (::rootView.isInitialized && rootView.isAttachedToWindow) {
+            windowManager.removeView(rootView)
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+}
