@@ -1,4 +1,4 @@
-def googleMirror = 'https://maven-central.storage-download.' + 'https://googleapis.com'
+def googleMirror = 'https://' + ['maven-central', 'storage-download', 'googleapis', 'com'].join('.') + '/maven2/'
 
 pluginManagement {
     repositories {
