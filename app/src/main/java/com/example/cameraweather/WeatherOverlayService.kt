@@ -10,7 +10,6 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PixelFormat
-import android.graphics.Rect
 import android.graphics.Typeface
 import android.location.LocationManager
 import android.os.Build
@@ -53,6 +52,7 @@ class WeatherOverlayService : Service() {
     private var tomorrowTempStr = "0°"
     private var tomorrowIconStr = "❄️"
     private var showingTomorrow = false
+    private var isStatusBarVisibleNow = true
 
     private val revertToTodayRunnable = Runnable {
         showingTomorrow = false
@@ -84,6 +84,16 @@ class WeatherOverlayService : Service() {
 
         probeView = View(this).apply {
             setBackgroundColor(Color.TRANSPARENT)
+            setOnApplyWindowInsetsListener { _, insets ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    isStatusBarVisibleNow = insets.isVisible(WindowInsets.Type.statusBars())
+                } else {
+                    @Suppress("DEPRECATION")
+                    isStatusBarVisibleNow = insets.systemWindowInsetTop > 0
+                }
+                checkFullscreenAndVisibility()
+                insets
+            }
         }
         val probeParams = createProbeLayoutParams()
         windowManager.addView(probeView, probeParams)
@@ -111,11 +121,12 @@ class WeatherOverlayService : Service() {
         }
 
         return WindowManager.LayoutParams(
-            1,
+            0,
             WindowManager.LayoutParams.MATCH_PARENT,
             type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -223,23 +234,16 @@ class WeatherOverlayService : Service() {
             val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
             val isLocked = km?.isKeyguardLocked == true
 
-            val rect = Rect()
-            probeView.getWindowVisibleDisplayFrame(rect)
-
-            val isStatusBarHidden = if (!isLocked && rect.width() > 0 && rect.height() > 0) {
-                rect.top == 0
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val insets = probeView.rootWindowInsets
-                if (insets != null) {
-                    !insets.isVisible(WindowInsets.Type.statusBars())
-                } else {
-                    false
-                }
+            val loc = IntArray(2)
+            probeView.getLocationOnScreen(loc)
+            val topInset = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                probeView.rootWindowInsets?.getInsets(WindowInsets.Type.statusBars())?.top ?: 0
             } else {
-                false
+                0
             }
 
-            val shouldHide = isLandscape || isStatusBarHidden
+            val isHiddenInGame = !isLocked && (!isStatusBarVisibleNow || (probeView.isAttachedToWindow && topInset == 0 && probeView.height > 0))
+            val shouldHide = isLandscape || isHiddenInGame
             val targetVisibility = if (shouldHide) View.GONE else View.VISIBLE
 
             if (tempTextView.visibility != targetVisibility) {
