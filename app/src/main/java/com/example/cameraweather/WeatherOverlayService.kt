@@ -18,11 +18,11 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
-import android.os.VibratorManager
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.TextView
 import android.widget.Toast
@@ -122,19 +122,14 @@ class WeatherOverlayService : Service() {
     @Suppress("DEPRECATION")
     private fun triggerVibrator(durationMs: Long) {
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val vm = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
-                vm.defaultVibrator.vibrate(
-                    VibrationEffect.createOneShot(durationMs, VibrationEffect.DEFAULT_AMPLITUDE)
-                )
-            } else {
-                val v = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+            val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            if (vibrator != null && vibrator.hasVibrator()) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    v.vibrate(
+                    vibrator.vibrate(
                         VibrationEffect.createOneShot(durationMs, VibrationEffect.DEFAULT_AMPLITUDE)
                     )
                 } else {
-                    v.vibrate(durationMs)
+                    vibrator.vibrate(durationMs)
                 }
             }
         } catch (e: Exception) {
@@ -174,9 +169,12 @@ class WeatherOverlayService : Service() {
             tempTextView.getWindowVisibleDisplayFrame(rect)
 
             val isStatusBarHidden = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val metrics = windowManager.currentWindowMetrics
-                val insets = metrics.windowInsets
-                !insets.isVisible(android.view.WindowInsets.Type.statusBars())
+                val insets = tempTextView.rootWindowInsets
+                if (insets != null) {
+                    !insets.isVisible(WindowInsets.Type.statusBars())
+                } else {
+                    rect.top == 0
+                }
             } else {
                 rect.top == 0
             }
