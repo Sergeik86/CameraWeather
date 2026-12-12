@@ -8,6 +8,7 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
@@ -40,7 +41,7 @@ import java.net.URL
 import java.util.concurrent.Executors
 import kotlin.math.abs
 
-class WeatherOverlayService : Service() {
+class WeatherOverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeListener {
 
     private lateinit var windowManager: WindowManager
     private lateinit var overlayView: LinearLayout
@@ -77,9 +78,38 @@ class WeatherOverlayService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        getSharedPreferences("weather_prefs", Context.MODE_PRIVATE)
+            .registerOnSharedPreferenceChangeListener(this)
         startForegroundNotification()
         setupOverlay()
         handler.post(updateRunnable)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (::overlayView.isInitialized && ::windowManager.isInitialized) {
+            applyAppearanceSettings()
+            updateOverlayPosition()
+        }
+        return START_STICKY
+    }
+
+    override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
+        if (::overlayView.isInitialized && ::windowManager.isInitialized) {
+            handler.post {
+                applyAppearanceSettings()
+                updateOverlayPosition()
+            }
+        }
+    }
+
+    private fun updateOverlayPosition() {
+        val prefs = getSharedPreferences("weather_prefs", Context.MODE_PRIVATE)
+        layoutParams.x = prefs.getInt("offset_x", 0)
+        layoutParams.y = prefs.getInt("offset_y", 25)
+        try {
+            windowManager.updateViewLayout(overlayView, layoutParams)
+        } catch (_: Exception) {
+        }
     }
 
     private fun vibrateFeedback(isLongPress: Boolean) {
@@ -165,7 +195,6 @@ class WeatherOverlayService : Service() {
             y = prefs.getInt("offset_y", 25)
         }
 
-        // Автоскрытие, когда активное приложение (игра или видео) прячет строку состояния
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             overlayView.setOnApplyWindowInsetsListener { view, insets ->
                 val statusBarVisible = insets.isVisible(WindowInsets.Type.statusBars())
@@ -268,7 +297,6 @@ class WeatherOverlayService : Service() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         applyAppearanceSettings()
-        // Дополнительная проверка при повороте экрана в альбомный режим (видео, игры)
         val isLandscape = newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE
         if (isLandscape && Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             updateFullscreenVisibility(true)
@@ -424,6 +452,8 @@ class WeatherOverlayService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        getSharedPreferences("weather_prefs", Context.MODE_PRIVATE)
+            .unregisterOnSharedPreferenceChangeListener(this)
         handler.removeCallbacksAndMessages(null)
         executor.shutdownNow()
         if (::overlayView.isInitialized) {
