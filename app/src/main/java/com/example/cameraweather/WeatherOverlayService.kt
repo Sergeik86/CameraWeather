@@ -12,6 +12,7 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import org.json.JSONObject
+import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import kotlin.concurrent.thread
@@ -24,7 +25,6 @@ class WeatherOverlayService : Service() {
     private lateinit var tvIcon: TextView
     private lateinit var params: WindowManager.LayoutParams
     private val handler = Handler(Looper.getMainLooper())
-    private var isFullscreenHidden = false
 
     private val updateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -59,7 +59,7 @@ class WeatherOverlayService : Service() {
         }
 
         tvIcon = TextView(this).apply {
-            text = "☀️"
+            text = "⏳"
             setShadowLayer(4f, 1f, 1f, Color.BLACK)
         }
 
@@ -69,10 +69,11 @@ class WeatherOverlayService : Service() {
         rootView.addView(tvIcon, lpIcon)
 
         params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            150,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                     WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
@@ -81,24 +82,12 @@ class WeatherOverlayService : Service() {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
 
-        // Долгий тап -> Погода Samsung
         val longClickListener = View.OnLongClickListener {
             openSamsungWeather()
             true
         }
-        rootView.setOnLongClickListener(longClickListener)
         tvTemp.setOnLongClickListener(longClickListener)
         tvIcon.setOnLongClickListener(longClickListener)
-
-        // Отслеживание полноэкранного режима (скрытия статус-бара)
-        rootView.setOnApplyWindowInsetsListener { _, insets ->
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val statusBarVisible = insets.isVisible(WindowInsets.Type.statusBars())
-                isFullscreenHidden = !statusBarVisible
-                updateVisibility()
-            }
-            insets
-        }
 
         applyLayoutSettings()
         windowManager.addView(rootView, params)
@@ -112,9 +101,15 @@ class WeatherOverlayService : Service() {
         handler.post(weatherRunnable)
     }
 
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        applyLayoutSettings()
+        fetchWeather()
+        return START_STICKY
+    }
+
     private fun applyLayoutSettings() {
         val prefs = getSharedPreferences("weather_prefs", MODE_PRIVATE)
-        params.y = prefs.getInt("pos_y", 18)
+        params.y = prefs.getInt("pos_y", 25)
         tvTemp.translationX = prefs.getInt("temp_x", -95).toFloat()
         tvIcon.translationX = prefs.getInt("icon_x", 95).toFloat()
         tvTemp.setTextSize(TypedValue.COMPLEX_UNIT_SP, prefs.getInt("temp_size", 14).toFloat())
@@ -131,7 +126,7 @@ class WeatherOverlayService : Service() {
 
     private fun updateVisibility() {
         val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        rootView.visibility = if (isLandscape || isFullscreenHidden) View.GONE else View.VISIBLE
+        rootView.visibility = if (isLandscape) View.GONE else View.VISIBLE
     }
 
     private fun openSamsungWeather() {
@@ -144,16 +139,19 @@ class WeatherOverlayService : Service() {
         } catch (_: Exception) {}
     }
 
-        private fun fetchWeather() {
+    private fun fetchWeather() {
         val city = getSharedPreferences("weather_prefs", MODE_PRIVATE).getString("city", "Minsk") ?: "Minsk"
         thread {
             try {
                 val encodedCity = URLEncoder.encode(city, "UTF-8")
                 val geoHost = listOf("geocoding-api", "open-meteo", "com").joinToString(".")
                 val geoUrl = "https://$geoHost/v1/search?name=$encodedCity&count=1&language=ru&format=json"
-                val geoJson = URL(geoUrl).readText()
-                val results = JSONObject(geoJson).optJSONArray("results") ?: return@thread
-                if (results.length() == 0) return@thread
+                val geoJson = httpGet(geoUrl)
+                val results = JSONObject(geoJson).optJSONArray("results")
+                if (results == null || results.length() == 0) {
+                    handler.post { tvTemp.text = "Город?" }
+                    return@thread
+                }
 
                 val loc = results.getJSONObject(0)
                 val lat = loc.getDouble("latitude")
@@ -161,7 +159,7 @@ class WeatherOverlayService : Service() {
 
                 val weatherHost = listOf("api", "open-meteo", "com").joinToString(".")
                 val weatherUrl = "https://$weatherHost/v1/forecast?latitude=$lat&longitude=$lon&current_weather=true"
-                val weatherJson = URL(weatherUrl).readText()
+                val weatherJson = httpGet(weatherUrl)
                 val current = JSONObject(weatherJson).getJSONObject("current_weather")
                 val temp = Math.round(current.getDouble("temperature")).toInt()
                 val code = current.getInt("weathercode")
@@ -172,10 +170,19 @@ class WeatherOverlayService : Service() {
                     tvTemp.text = "${if (temp > 0) "+$temp" else "$temp"}°"
                     tvIcon.text = icon
                 }
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                handler.post { tvTemp.text = "Err" }
+            }
         }
     }
 
+    private fun httpGet(urlStr: String): String {
+        val conn = URL(urlStr).openConnection() as HttpURLConnection
+        conn.connectTimeout = 10000
+        conn.readTimeout = 10000
+        conn.setRequestProperty("User-Agent", "CameraWeatherApp/1.0")
+        return conn.inputStream.bufferedReader().use { it.readText() }
+    }
 
     private fun mapWeatherCodeToEmoji(code: Int, isDay: Boolean): String {
         return when (code) {
@@ -192,13 +199,13 @@ class WeatherOverlayService : Service() {
 
     private fun startForegroundNotification() {
         val channelId = "weather_overlay_channel"
-        val channel = NotificationChannel(channelId, "Погода у камеры", NotificationManager.IMPORTANCE_MIN)
+        val channel = NotificationChannel(channelId, "Погода у камеры", NotificationManager.IMPORTANCE_LOW)
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
 
         val notification = NotificationCompat.Builder(this, channelId)
             .setContentTitle("Погода у камеры активна")
             .setSmallIcon(android.R.drawable.ic_menu_compass)
-            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
 
         startForeground(1, notification)
