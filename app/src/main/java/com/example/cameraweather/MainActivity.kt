@@ -19,133 +19,122 @@ import androidx.core.app.ActivityCompat
 
 class MainActivity : AppCompatActivity() {
 
+    private lateinit var prefs: android.content.SharedPreferences
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        val prefs = getSharedPreferences("weather_prefs", Context.MODE_PRIVATE)
+        prefs = getSharedPreferences("weather_overlay_prefs", Context.MODE_PRIVATE)
 
         val scrollView = ScrollView(this)
-        val rootLayout = LinearLayout(this).apply {
+        val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(48, 48, 48, 48)
         }
-        scrollView.addView(rootLayout)
 
-        fun applyLiveChanges() {
-            WeatherOverlayService.instance?.applyAllSettings()
+        val btnPermissions = Button(this).apply {
+            text = "1. Выдать разрешения (Поверх окон + Геолокация)"
+            setOnClickListener { requestAllPermissions() }
         }
-
-        fun addSlider(title: String, key: String, minVal: Int, maxVal: Int, defaultVal: Int) {
-            val currentVal = prefs.getInt(key, defaultVal)
-            val label = TextView(this).apply {
-                text = "$title: $currentVal"
-                textSize = 15f
-                setPadding(0, 24, 0, 8)
-            }
-            val seekBar = SeekBar(this).apply {
-                max = maxVal - minVal
-                progress = (currentVal - minVal).coerceIn(0, max)
-                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                        val value = minVal + progress
-                        label.text = "$title: $value"
-                        prefs.edit().putInt(key, value).apply()
-                        applyLiveChanges()
-                    }
-                    override fun onStartTrackingTouch(sb: SeekBar?) {}
-                    override fun onStopTrackingTouch(sb: SeekBar?) {}
-                })
-            }
-            rootLayout.addView(label)
-            rootLayout.addView(seekBar)
-        }
-
-        // Раздельные настройки для температуры (слева)
-        addSlider("Размер температуры", "temp_size", 8, 32, 14)
-        addSlider("Температура: сдвиг влево/вправо (X)", "temp_x", -250, 250, -55)
-        addSlider("Температура: сдвиг вверх/вниз (Y)", "temp_y", 0, 150, 28)
-
-        // Раздельные настройки для иконки (справа)
-        addSlider("Размер иконки погоды", "icon_size", 8, 36, 15)
-        addSlider("Иконка: сдвиг влево/вправо (X)", "icon_x", -250, 250, 55)
-        addSlider("Иконка: сдвиг вверх/вниз (Y)", "icon_y", 0, 150, 28)
-
-        // Интервал обновления
-        addSlider("Интервал обновления (мин)", "update_interval", 5, 120, 30)
+        layout.addView(btnPermissions)
 
         val btnStart = Button(this).apply {
-            text = "Запустить / Перезапустить островок"
-            setOnClickListener {
-                if (!Settings.canDrawOverlays(this@MainActivity)) {
-                    val intent = Intent(
-                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:$packageName")
-                    )
-                    startActivity(intent)
-                } else {
-                    requestNeededPermissions()
-                    val serviceIntent = Intent(this@MainActivity, WeatherOverlayService::class.java)
-                    stopService(serviceIntent)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        startForegroundService(serviceIntent)
-                    } else {
-                        startService(serviceIntent)
-                    }
-                    Toast.makeText(this@MainActivity, "Островок запущен", Toast.LENGTH_SHORT).show()
-                }
-            }
+            text = "2. Запустить / Перезапустить островок"
+            setOnClickListener { startOverlayService() }
         }
+        layout.addView(btnStart)
 
         val btnReset = Button(this).apply {
             text = "Сбросить позиции по умолчанию"
             setOnClickListener {
                 prefs.edit()
+                    .putInt("temp_x", -65)
+                    .putInt("temp_y", 18)
                     .putInt("temp_size", 14)
-                    .putInt("temp_x", -55)
-                    .putInt("temp_y", 28)
-                    .putInt("icon_size", 15)
-                    .putInt("icon_x", 55)
-                    .putInt("icon_y", 28)
+                    .putInt("icon_x", 65)
+                    .putInt("icon_y", 18)
+                    .putInt("icon_size", 16)
+                    .putInt("interval_min", 30)
                     .apply()
-                applyLiveChanges()
                 recreate()
+                WeatherOverlayService.instance?.applyAllSettings()
             }
         }
+        layout.addView(btnReset)
 
-        val btnStop = Button(this).apply {
-            text = "Остановить островок"
-            setOnClickListener {
-                stopService(Intent(this@MainActivity, WeatherOverlayService::class.java))
-                Toast.makeText(this@MainActivity, "Островок остановлен", Toast.LENGTH_SHORT).show()
-            }
-        }
+        addSlider(layout, "Температура: Сдвиг X (лево/право)", "temp_x", -300, 300, -65)
+        addSlider(layout, "Температура: Сдвиг Y (верх/низ)", "temp_y", -50, 250, 18)
+        addSlider(layout, "Температура: Размер текста", "temp_size", 8, 36, 14)
 
-        val lp = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply {
-            topMargin = 24
-        }
-        rootLayout.addView(btnStart, lp)
-        rootLayout.addView(btnReset, lp)
-        rootLayout.addView(btnStop, lp)
+        addSlider(layout, "Иконка погоды: Сдвиг X (лево/право)", "icon_x", -300, 300, 65)
+        addSlider(layout, "Иконка погоды: Сдвиг Y (верх/низ)", "icon_y", -50, 250, 18)
+        addSlider(layout, "Иконка погоды: Размер значка", "icon_size", 8, 40, 16)
 
+        addSlider(layout, "Интервал обновления (минут)", "interval_min", 15, 180, 30)
+
+        scrollView.addView(layout)
         setContentView(scrollView)
     }
 
-    private fun requestNeededPermissions() {
-        val perms = mutableListOf<String>()
-        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            perms.add(Manifest.permission.ACCESS_COARSE_LOCATION)
-            perms.add(Manifest.permission.ACCESS_FINE_LOCATION)
+    private fun addSlider(
+        parent: LinearLayout,
+        title: String,
+        key: String,
+        minVal: Int,
+        maxVal: Int,
+        defaultVal: Int
+    ) {
+        val currentVal = prefs.getInt(key, defaultVal)
+        val label = TextView(this).apply {
+            text = "$title: $currentVal"
+            setPadding(0, 24, 0, 8)
+            textSize = 15f
         }
+        val seekBar = SeekBar(this).apply {
+            max = maxVal - minVal
+            progress = (currentVal - minVal).coerceIn(0, maxVal - minVal)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                    val actualValue = minVal + progress
+                    label.text = "$title: $actualValue"
+                    prefs.edit().putInt(key, actualValue).apply()
+                    WeatherOverlayService.instance?.applyAllSettings()
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        }
+        parent.addView(label)
+        parent.addView(seekBar)
+    }
+
+    private fun requestAllPermissions() {
+        if (!Settings.canDrawOverlays(this)) {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:$packageName")
+            )
+            startActivity(intent)
+        }
+        val perms = mutableListOf(
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ActivityCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                perms.add(Manifest.permission.POST_NOTIFICATIONS)
-            }
+            perms.add(Manifest.permission.POST_NOTIFICATIONS)
         }
-        if (perms.isNotEmpty()) {
-            ActivityCompat.requestPermissions(this, perms.toTypedArray(), 101)
+        ActivityCompat.requestPermissions(this, perms.toTypedArray(), 101)
+    }
+
+    private fun startOverlayService() {
+        if (!Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "Сначала выдайте разрешение Поверх других окон!", Toast.LENGTH_LONG).show()
+            return
+        }
+        val intent = Intent(this, WeatherOverlayService::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(intent)
+        } else {
+            startService(intent)
         }
     }
 }
