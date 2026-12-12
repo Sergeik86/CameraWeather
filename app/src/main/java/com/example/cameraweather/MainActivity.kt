@@ -41,7 +41,7 @@ class MainActivity : AppCompatActivity() {
         layout.addView(btnPerm)
 
         val etCity = EditText(this).apply {
-            hint = "Город (например: Minsk или Moscow)"
+            hint = "Город (например: Minsk)"
             setText(prefs.getString("city", "Minsk"))
         }
         layout.addView(etCity)
@@ -53,6 +53,13 @@ class MainActivity : AppCompatActivity() {
         }
         layout.addView(etInterval)
 
+        fun sendServiceCommand(actionName: String) {
+            val intent = Intent(actionName).apply {
+                setPackage(packageName)
+            }
+            sendBroadcast(intent)
+        }
+
         fun addSlider(label: String, key: String, min: Int, max: Int, defaultVal: Int) {
             val tv = TextView(this).apply { text = "$label: ${prefs.getInt(key, defaultVal)}" }
             val sb = SeekBar(this).apply {
@@ -63,7 +70,7 @@ class MainActivity : AppCompatActivity() {
                         val value = p + min
                         tv.text = "$label: $value"
                         prefs.edit().putInt(key, value).apply()
-                        sendBroadcast(Intent("UPDATE_OVERLAY_UI"))
+                        sendServiceCommand("UPDATE_OVERLAY_UI")
                     }
                     override fun onStartTrackingTouch(s: SeekBar?) {}
                     override fun onStopTrackingTouch(s: SeekBar?) {}
@@ -73,7 +80,7 @@ class MainActivity : AppCompatActivity() {
             layout.addView(sb)
         }
 
-        addSlider("Сдвиг по вертикали (Y)", "pos_y", 0, 150, 18)
+        addSlider("Сдвиг по вертикали (Y)", "pos_y", 0, 150, 25)
         addSlider("Сдвиг температуры влево/вправо (X)", "temp_x", -300, 0, -95)
         addSlider("Сдвиг иконки влево/вправо (X)", "icon_x", 0, 300, 95)
         addSlider("Размер шрифта температуры", "temp_size", 10, 26, 14)
@@ -93,7 +100,7 @@ class MainActivity : AppCompatActivity() {
 
                 val serviceIntent = Intent(this@MainActivity, WeatherOverlayService::class.java)
                 startForegroundService(serviceIntent)
-                sendBroadcast(Intent("FORCE_WEATHER_UPDATE"))
+                sendServiceCommand("FORCE_WEATHER_UPDATE")
                 Toast.makeText(this@MainActivity, "Островок запущен", Toast.LENGTH_SHORT).show()
             }
         }
