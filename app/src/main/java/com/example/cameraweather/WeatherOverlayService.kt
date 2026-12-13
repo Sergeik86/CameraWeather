@@ -152,7 +152,7 @@ class WeatherOverlayService : Service() {
             text = initialText
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
-            setShadowLayer(4f, 0f, 2f, Color.BLACK)
+            setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
             setBackgroundColor(Color.TRANSPARENT)
             includeFontPadding = false
             gravity = Gravity.CENTER
@@ -345,15 +345,15 @@ class WeatherOverlayService : Service() {
                 } catch (e: Exception) {
                     Color.WHITE
                 }
-                val shadowColor = if (colorHex == "#111111") Color.WHITE else Color.BLACK
 
                 tempTextView.setTextColor(parsedColor)
-                tempTextView.setShadowLayer(4f, 0f, 2f, shadowColor)
+                tempTextView.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
                 tempTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, tempSize)
                 tempParams.x = (tempX * density).toInt()
                 tempParams.y = (tempY * density).toInt()
                 windowManager.updateViewLayout(tempContainer, tempParams)
 
+                iconTextView.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
                 iconTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, iconSize)
                 iconParams.x = (iconX * density).toInt()
                 iconParams.y = (iconY * density).toInt()
